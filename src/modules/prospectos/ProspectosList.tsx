@@ -54,6 +54,11 @@ export const ProspectosList = () => {
   const [filterSource, setFilterSource] = useState("");
   const [filterAgent, setFilterAgent] = useState(isAuditMode ? profile?.id || "" : "");
   const [filterCountry, setFilterCountry] = useState("");
+  const [filterCampaign, setFilterCampaign] = useState("");
+  // Dropdown choices come from the whole base, not from the page on screen.
+  const [filterOptions, setFilterOptions] = useState<{ campaign: string[]; source: string[]; country: string[] }>({
+    campaign: [], source: [], country: [],
+  });
   const [filterContactOutcome, setFilterContactOutcome] = useState("");
   const [sortBy, setSortBy] = useState<SortOption>("created_desc");
   const deferredSearch = useDeferredValue(search.trim());
@@ -125,6 +130,7 @@ export const ProspectosList = () => {
       }
       if (filterSource) query = query.eq("source", filterSource);
       if (filterCountry) query = query.eq("country", filterCountry);
+      if (filterCampaign) query = query.eq("campaign_name", filterCampaign);
       if (filterContactOutcome) query = query.eq("contact_outcome", filterContactOutcome);
 
       const searchTerm = deferredSearch.replace(/[,%()]/g, " ").trim();
@@ -169,6 +175,7 @@ export const ProspectosList = () => {
     deferredSearch,
     filterAgent,
     filterCountry,
+    filterCampaign,
     filterContactOutcome,
     filterSource,
     filterStatus,
@@ -210,7 +217,7 @@ export const ProspectosList = () => {
   // releases the pinned order before the refetch lands.
   useEffect(() => {
     frozenOrderRef.current = null;
-  }, [sortBy, filterStatus, filterAgent, filterSource, filterCountry, filterContactOutcome, deferredSearch, currentPage, pageSize]);
+  }, [sortBy, filterStatus, filterAgent, filterSource, filterCountry, filterCampaign, filterContactOutcome, deferredSearch, currentPage, pageSize]);
 
   useEffect(() => {
     fetchLeads();
@@ -219,6 +226,26 @@ export const ProspectosList = () => {
   useEffect(() => {
     if (profile) fetchAgents();
   }, [fetchAgents, profile]);
+
+  // Loaded once: the view already returns one row per distinct value, and it
+  // reads as the current user, so the choices match what they can open.
+  useEffect(() => {
+    if (!profile) return;
+    let active = true;
+    void supabase
+      .from("lead_filter_options")
+      .select("kind,value")
+      .order("value")
+      .then(({ data }) => {
+        if (!active || !data) return;
+        const grouped = { campaign: [] as string[], source: [] as string[], country: [] as string[] };
+        for (const row of data as Array<{ kind: keyof typeof grouped; value: string }>) {
+          if (grouped[row.kind]) grouped[row.kind].push(row.value);
+        }
+        setFilterOptions(grouped);
+      });
+    return () => { active = false; };
+  }, [profile]);
 
   // Walking the base one prospect at a time: agents lost their place every time
   // they closed the panel to pick the next name, so the panel moves on its own.
@@ -502,9 +529,6 @@ export const ProspectosList = () => {
   };
 
   // Unique countries for the filter dropdown
-  const uniqueCountries = Array.from(
-    new Set(leads.map((lead) => lead.country).filter((country): country is string => Boolean(country))),
-  ).sort();
 
   // ✅ Paginación respaldada por Supabase (incluye toda la base, no solo los primeros registros)
   const totalPages = Math.max(1, Math.ceil(totalLeadCount / pageSize));
@@ -620,7 +644,7 @@ export const ProspectosList = () => {
       </div>
 
       {/* Filter Bar */}
-      <div className="grid grid-cols-1 gap-3 p-4 glass-card md:grid-cols-2 xl:grid-cols-4 2xl:grid-cols-8">
+      <div className="grid grid-cols-1 gap-3 p-4 glass-card md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-5">
         <div className="relative">
           <Search className="absolute left-3 top-2.5 h-4 w-4 text-[#64748B]" />
           <input 
@@ -669,7 +693,7 @@ export const ProspectosList = () => {
             className="px-3 py-2 w-full text-sm bg-[#0D1428] border border-[rgba(212,175,55,0.15)] rounded focus:outline-none focus:border-[#D4AF37] text-[#94A3B8]"
           >
             <option value="">-- Todos los Países --</option>
-            {uniqueCountries.map(country => (
+            {filterOptions.country.map(country => (
               <option key={country} value={country}>{country}</option>
             ))}
           </select>
@@ -681,10 +705,21 @@ export const ProspectosList = () => {
             className="px-3 py-2 w-full text-sm bg-[#0D1428] border border-[rgba(212,175,55,0.15)] rounded focus:outline-none focus:border-[#D4AF37] text-[#94A3B8]"
           >
             <option value="">-- Todas las Fuentes --</option>
-            <option value="Web">Web</option>
-            <option value="Recomendado">Recomendado</option>
-            <option value="Campaña">Campaña</option>
-            <option value="Cold Call">Cold Call</option>
+            {filterOptions.source.map(source => (
+              <option key={source} value={source}>{source}</option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <select
+            value={filterCampaign}
+            onChange={(e) => { setFilterCampaign(e.target.value); setCurrentPage(1); }}
+            className="px-3 py-2 w-full text-sm bg-[#0D1428] border border-[rgba(212,175,55,0.15)] rounded focus:outline-none focus:border-[#D4AF37] text-[#94A3B8]"
+          >
+            <option value="">-- Todas las Campañas --</option>
+            {filterOptions.campaign.map(campaign => (
+              <option key={campaign} value={campaign}>{campaign}</option>
+            ))}
           </select>
         </div>
         <div>
@@ -718,6 +753,7 @@ export const ProspectosList = () => {
             setFilterStatus("");
             setFilterCountry("");
             setFilterSource("");
+            setFilterCampaign("");
             setFilterAgent("");
             setFilterContactOutcome("");
             setSortBy("created_desc");
